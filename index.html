@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>产能看板</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif; background: #f5f6fa; color: #1a1a2e; }
+#login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login-card { background: white; border-radius: 16px; padding: 48px 40px; width: 400px; box-shadow: 0 4px 24px rgba(0,0,0,0.08); }
+.login-card h1 { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
+.login-card p { color: #888; margin-bottom: 32px; font-size: 14px; }
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 13px; color: #555; margin-bottom: 6px; }
+.form-group input { width: 100%; padding: 10px 14px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; }
+.form-group input:focus { border-color: #4f46e5; }
+.btn-primary { width: 100%; padding: 12px; background: #4f46e5; color: white; border: none; border-radius: 8px; font-size: 15px; cursor: pointer; font-weight: 500; margin-top: 8px; }
+.btn-primary:hover { background: #4338ca; }
+.error-msg { color: #e53e3e; font-size: 13px; margin-top: 8px; display: none; }
+#app { display: none; }
+.navbar { background: white; border-bottom: 1px solid #eee; padding: 0 24px; height: 56px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+.navbar-brand { font-size: 18px; font-weight: 600; color: #4f46e5; }
+.navbar-right { display: flex; align-items: center; gap: 16px; }
+.user-info { font-size: 13px; color: #666; }
+.btn-logout { padding: 6px 14px; border: 1px solid #e0e0e0; border-radius: 6px; background: white; cursor: pointer; font-size: 13px; color: #555; }
+.btn-logout:hover { background: #f5f5f5; }
+.main-layout { display: flex; min-height: calc(100vh - 56px); }
+.sidebar { width: 220px; background: white; border-right: 1px solid #eee; padding: 20px 0; flex-shrink: 0; }
+.sidebar-item { padding: 10px 20px; cursor: pointer; font-size: 14px; color: #555; display: flex; align-items: center; gap: 8px; transition: all 0.15s; }
+.sidebar-item:hover { background: #f5f5ff; color: #4f46e5; }
+.sidebar-item.active { background: #eef2ff; color: #4f46e5; font-weight: 500; border-right: 3px solid #4f46e5; }
+.sidebar-section { padding: 16px 20px 6px; font-size: 11px; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
+.content { flex: 1; padding: 24px; overflow-x: auto; }
+.page { display: none; }
+.page.active { display: block; }
+.card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.card-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: #1a1a2e; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.stat-card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.stat-label { font-size: 12px; color: #888; margin-bottom: 8px; }
+.stat-value { font-size: 28px; font-weight: 700; }
+.stat-green { color: #22c55e; }
+.stat-yellow { color: #f59e0b; }
+.stat-red { color: #ef4444; }
+.stat-blue { color: #4f46e5; }
+.period-selector { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+.period-selector label { font-size: 13px; color: #666; }
+.period-selector select { padding: 8px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 13px; outline: none; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead th { background: #f8f9fa; padding: 10px 12px; text-align: left; color: #666; font-weight: 500; border-bottom: 1px solid #eee; white-space: nowrap; }
+tbody td { padding: 10px 12px; border-bottom: 1px solid #f0f0f0; }
+tbody tr:hover { background: #fafafa; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 500; }
+.badge-green { background: #dcfce7; color: #16a34a; }
+.badge-yellow { background: #fef9c3; color: #a16207; }
+.badge-red { background: #fee2e2; color: #dc2626; }
+.badge-gray { background: #f3f4f6; color: #6b7280; }
+.badge-blue { background: #eef2ff; color: #4f46e5; }
+.form-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+.form-row .form-group { flex: 1; min-width: 150px; margin-bottom: 0; }
+.form-row .form-group select, .form-row .form-group input { width: 100%; padding: 8px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 13px; outline: none; }
+.btn-submit { padding: 9px 20px; background: #4f46e5; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.btn-submit:hover { background: #4338ca; }
+.btn-secondary { padding: 4px 10px; background: white; color: #555; border: 1px solid #e0e0e0; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.btn-approve { padding: 5px 12px; background: #22c55e; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.btn-reject { padding: 5px 12px; background: #ef4444; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; margin-left: 4px; }
+.rate-healthy { color: #22c55e; font-weight: 600; }
+.rate-low { color: #ef4444; font-weight: 600; }
+.rate-high { color: #f59e0b; font-weight: 600; }
+.empty { text-align: center; padding: 40px; color: #bbb; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div id="login-page">
+  <div class="login-card">
+    <h1>产能看板</h1>
+    <p>请使用管理员账号登录</p>
+    <div class="form-group">
+      <label>邮箱</label>
+      <input type="email" id="login-email" placeholder="your@email.com">
+    </div>
+    <div class="form-group">
+      <label>密码</label>
+      <input type="password" id="login-password" placeholder="请输入密码">
+    </div>
+    <button class="btn-primary" onclick="login()">登录</button>
+    <div class="error-msg" id="login-error"></div>
+  </div>
+</div>
+
+<div id="app">
+  <nav class="navbar">
+    <div class="navbar-brand">产能看板</div>
+    <div class="navbar-right">
+      <span class="user-info" id="user-display"></span>
+      <button class="btn-logout" onclick="logout()">退出</button>
+    </div>
+  </nav>
+  <div class="main-layout">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="content">
+
+      <div class="page active" id="page-dashboard">
+        <div class="period-selector">
+          <label>查看期次：</label>
+          <select id="dashboard-period" onchange="loadDashboard()"></select>
+        </div>
+        <div class="stats-grid" id="stats-grid"></div>
+        <div class="card">
+          <div class="card-title">冗余度总览（六级组织）</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>四级组织</th><th>五级组织</th><th>六级组织</th><th>课程类型</th>
+                  <th>在职人数</th><th>可用人力</th><th>占用人力</th><th>需求人力</th>
+                  <th>结余人力</th><th>冗余度</th><th>状态</th>
+                </tr>
+              </thead>
+              <tbody id="dashboard-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-demand">
+        <div class="card">
+          <div class="card-title">需求人力填报</div>
+          <div class="form-row">
+            <div class="form-group"><label>期次</label><select id="demand-period"></select></div>
+            <div class="form-group"><label>六级组织</label><select id="demand-org6"></select></div>
+            <div class="form-group">
+              <label>课程类型</label>
+              <select id="demand-course">
+                <option>S/思维</option><option>S/科特</option><option>S/低幼</option>
+                <option>P/思维</option><option>P/科特</option><option>P/低幼</option>
+                <option>趣味C/科特</option><option>C/科特</option><option>C/竞赛</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>首单需求人力</label><input type="number" id="demand-first" value="0" min="0" step="0.5"></div>
+            <div class="form-group"><label>复购需求人力</label><input type="number" id="demand-repurchase" value="0" min="0" step="0.5"></div>
+            <div class="form-group"><label>原班需求人力</label><input type="number" id="demand-original" value="0" min="0" step="0.5"></div>
+            <button class="btn-submit" onclick="submitDemand()">保存</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">已录入需求</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>期次</th><th>六级组织</th><th>课程类型</th><th>首单</th><th>复购</th><th>原班</th><th>合计需求</th><th>操作</th></tr></thead>
+              <tbody id="demand-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-changes">
+        <div class="card">
+          <div class="card-title">离职 / 转岗提报</div>
+          <div class="form-row">
+            <div class="form-group"><label>期次</label><select id="change-period"></select></div>
+            <div class="form-group"><label>六级组织</label><select id="change-org6"></select></div>
+            <div class="form-group"><label>变动类型</label><select id="change-type"><option>离职</option><option>转岗</option></select></div>
+            <div class="form-group"><label>人数</label><input type="number" id="change-count" value="1" min="1"></div>
+            <div class="form-group"><label>备注</label><input type="text" id="change-remark" placeholder="可选"></div>
+            <button class="btn-submit" onclick="submitChange()">提报</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">提报记录</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>期次</th><th>六级组织</th><th>类型</th><th>人数</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="changes-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-import">
+        <div class="card">
+          <div class="card-title">底表数据导入</div>
+          <p style="color:#666;font-size:13px;margin-bottom:16px;">上传人员信息表 Excel 文件，系统自动解析并导入可用/占用数据。</p>
+          <div class="form-row">
+            <div class="form-group"><label>选择期次</label><select id="import-period"></select></div>
+            <div class="form-group"><label>选择文件（.xlsx）</label><input type="file" id="import-file" accept=".xlsx,.xls" style="padding:6px;font-size:13px;"></div>
+            <button class="btn-submit" onclick="importData()">导入</button>
+          </div>
+          <div id="import-status" style="margin-top:12px;font-size:13px;"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">已导入数据概览</div>
+          <div id="import-summary" class="empty">请先导入底表数据</div>
+        </div>
+      </div>
+
+      <div class="page" id="page-users">
+        <div class="card">
+          <div class="card-title">添加用户</div>
+          <div class="form-row">
+            <div class="form-group"><label>邮箱</label><input type="email" id="new-user-email" placeholder="user@email.com"></div>
+            <div class="form-group"><label>姓名</label><input type="text" id="new-user-name" placeholder="姓名"></div>
+            <div class="form-group">
+              <label>角色</label>
+              <select id="new-user-role">
+                <option value="level4">四级管理者</option>
+                <option value="level5">五级管理者</option>
+                <option value="level6">六级管理者</option>
+              </select>
+            </div>
+            <div class="form-group"><label>所属组织</label><select id="new-user-org"></select></div>
+            <div class="form-group"><label>初始密码</label><input type="text" id="new-user-password" placeholder="至少6位"></div>
+            <button class="btn-submit" onclick="addUser()">创建用户</button>
+          </div>
+          <div id="user-msg" style="margin-top:8px;font-size:13px;"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">用户列表</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>姓名</th><th>邮箱</th><th>角色</th><th>所属组织</th></tr></thead>
+              <tbody id="users-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://jxdgqbwqumjdlmjsjwms.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4ZGdxYndxdW1qZGxtanNqd21zIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzMjM0MzAsImV4cCI6MjA5MTg5OTQzMH0.0hlmzrwVrDm-gFF4mlongV92DNrrf56UQ-Zor72VQec';
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let currentUserProfile = null;
+let periods = [];
+let orgs6 = [];
+
+async function login() {
+  const email = document.getElementById('login-email').value;
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  errEl.style.display = 'none';
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) { errEl.textContent = '邮箱或密码错误'; errEl.style.display = 'block'; return; }
+  await initApp(data.user);
+}
+
+async function logout() {
+  await supabase.auth.signOut();
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('login-page').style.display = 'flex';
+  currentUser = null; currentUserProfile = null;
+}
+
+async function initApp(user) {
+  currentUser = user;
+  const { data: profile } = await supabase.from('users').select('*').eq('email', user.email).single();
+  currentUserProfile = profile;
+  document.getElementById('login-page').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('user-display').textContent = (profile?.name || user.email) + ' · ' + getRoleLabel(profile?.role);
+  await loadPeriods();
+  await loadOrgs();
+  buildSidebar();
+  loadDashboard();
+}
+
+function getRoleLabel(role) {
+  const map = { super_admin:'超级管理员', level4:'四级管理者', level5:'五级管理者', level6:'六级管理者' };
+  return map[role] || role;
+}
+
+async function loadPeriods() {
+  const { data } = await supabase.from('periods').select('*').order('period_date');
+  periods = data || [];
+  ['dashboard-period','demand-period','change-period','import-period'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = periods.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
+  });
+  if (periods.length > 0) document.getElementById('dashboard-period').value = periods[periods.length-1].id;
+}
+
+async function loadOrgs() {
+  const { data } = await supabase.from('staff_capacity').select('org_level4,org_level5,org_level6').limit(5000);
+  const set6 = new Set();
+  (data||[]).forEach(r => { if(r.org_level6) set6.add(JSON.stringify({l4:r.org_level4,l5:r.org_level5,l6:r.org_level6})); });
+  orgs6 = [...set6].map(s => JSON.parse(s));
+  let filtered = orgs6;
+  if (currentUserProfile?.role === 'level5') filtered = orgs6.filter(o => o.l5 === currentUserProfile.org_id);
+  if (currentUserProfile?.role === 'level6') filtered = orgs6.filter(o => o.l6 === currentUserProfile.org_id);
+  ['demand-org6','change-org6'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = filtered.map(o => `<option value="${o.l6}">${o.l6}</option>`).join('');
+  });
+  const orgSel = document.getElementById('new-user-org');
+  if (orgSel) orgSel.innerHTML = orgs6.map(o => `<option value="${o.l6}">${o.l4} > ${o.l5} > ${o.l6}</option>`).join('');
+}
+
+function buildSidebar() {
+  const role = currentUserProfile?.role;
+  let items = [
+    { id:'dashboard', icon:'📊', label:'产能总览', page:'dashboard' },
+    { id:'demand', icon:'📝', label:'需求填报', page:'demand' },
+    { id:'changes', icon:'👥', label:'离职/转岗提报', page:'changes' },
+  ];
+  if (role === 'super_admin' || role === 'level4') items.push({ id:'import', icon:'📥', label:'底表导入', page:'import' });
+  if (role === 'super_admin') items.push({ id:'users', icon:'⚙️', label:'用户管理', page:'users' });
+  document.getElementById('sidebar').innerHTML = `<div class="sidebar-section">功能菜单</div>` +
+    items.map(i => `<div class="sidebar-item" data-page="${i.page}" onclick="showPage('${i.page}')">${i.icon} ${i.label}</div>`).join('');
+  document.querySelector('[data-page="dashboard"]')?.classList.add('active');
+}
+
+function showPage(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  document.getElementById('page-'+page)?.classList.add('active');
+  document.querySelector(`[data-page="${page}"]`)?.classList.add('active');
+  if (page==='dashboard') loadDashboard();
+  if (page==='demand') loadDemandTable();
+  if (page==='changes') loadChangesTable();
+  if (page==='users') loadUsers();
+}
+
+async function loadDashboard() {
+  const periodId = document.getElementById('dashboard-period').value;
+  if (!periodId) return;
+  const { data } = await supabase.from('redundancy_by_level6').select('*').eq('period_id', periodId);
+  const rows = applyOrgFilter(data||[]);
+  const healthy = rows.filter(r => r.redundancy_rate >= 0.05 && r.redundancy_rate <= 0.09).length;
+  const low = rows.filter(r => r.redundancy_rate !== null && r.redundancy_rate < 0.05).length;
+  const high = rows.filter(r => r.redundancy_rate !== null && r.redundancy_rate > 0.09).length;
+  document.getElementById('stats-grid').innerHTML = `
+    <div class="stat-card"><div class="stat-label">六级组织总数</div><div class="stat-value stat-blue">${rows.length}</div></div>
+    <div class="stat-card"><div class="stat-label">健康（5%-9%）</div><div class="stat-value stat-green">${healthy}</div></div>
+    <div class="stat-card"><div class="stat-label">人力紧张（小于5%）</div><div class="stat-value stat-red">${low}</div></div>
+    <div class="stat-card"><div class="stat-label">人力过剩（大于9%）</div><div class="stat-value stat-yellow">${high}</div></div>
+  `;
+  const tbody = document.getElementById('dashboard-table');
+  if (!rows.length) { tbody.innerHTML = '<tr><td colspan="11" class="empty">暂无数据，请先导入底表</td></tr>'; return; }
+  tbody.innerHTML = rows.map(r => {
+    const rate = r.redundancy_rate;
+    let rateStr = rate===null ? '-' : (rate*100).toFixed(1)+'%';
+    let rateCls='', badge='';
+    if (rate!==null) {
+      if (rate<0.05) { rateCls='rate-low'; badge='<span class="badge badge-red">需招聘</span>'; }
+      else if (rate>0.09) { rateCls='rate-high'; badge='<span class="badge badge-yellow">过剩</span>'; }
+      else { rateCls='rate-healthy'; badge='<span class="badge badge-green">健康</span>'; }
+    }
+    return `<tr>
+      <td>${r.org_level4||'-'}</td><td>${r.org_level5||'-'}</td><td>${r.org_level6||'-'}</td>
+      <td><span class="badge badge-blue">${r.course_type||'-'}</span></td>
+      <td>${r.net_headcount||0}</td>
+      <td>${(r.total_available||0).toFixed(1)}</td>
+      <td>${(r.total_occupied||0).toFixed(1)}</td>
+      <td>${(r.total_demand||0).toFixed(1)}</td>
+      <td>${(r.net_surplus||0).toFixed(1)}</td>
+      <td class="${rateCls}">${rateStr}</td>
+      <td>${badge}</td>
+    </tr>`;
+  }).join('');
+}
+
+function applyOrgFilter(rows) {
+  const role = currentUserProfile?.role;
+  if (role==='super_admin'||role==='level4') return rows;
+  if (role==='level5') return rows.filter(r => r.org_level5===currentUserProfile?.org_id);
+  if (role==='level6') return rows.filter(r => r.org_level6===currentUserProfile?.org_id);
+  return rows;
+}
+
+async function submitDemand() {
+  const periodId = document.getElementById('demand-period').value;
+  const org6 = document.getElementById('demand-org6').value;
+  const course = document.getElementById('demand-course').value;
+  const first = parseFloat(document.getElementById('demand-first').value)||0;
+  const repurchase = parseFloat(document.getElementById('demand-repurchase').value)||0;
+  const original = parseFloat(document.getElementById('demand-original').value)||0;
+  const upserts = [
+    { period_id:periodId, org_level6:org6, course_type:course, demand_type:'首单', demand_value:first, submitted_by:currentUser.id },
+    { period_id:periodId, org_level6:org6, course_type:course, demand_type:'复购', demand_value:repurchase, submitted_by:currentUser.id },
+    { period_id:periodId, org_level6:org6, course_type:course, demand_type:'原班', demand_value:original, submitted_by:currentUser.id },
+  ];
+  const { error } = await supabase.from('demand_input').upsert(upserts, { onConflict:'period_id,org_level6,course_type,demand_type' });
+  if (error) { alert('保存失败：'+error.message); return; }
+  alert('保存成功');
+  loadDemandTable();
+}
+
+async function loadDemandTable() {
+  const { data } = await supabase.from('demand_input').select('*,periods(label)').order('created_at',{ascending:false}).limit(500);
+  const rows = applyDemandFilter(data||[]);
+  const grouped = {};
+  rows.forEach(r => {
+    const key = `${r.period_id}__${r.org_level6}__${r.course_type}`;
+    if (!grouped[key]) grouped[key] = { period_label:r.periods?.label, org6:r.org_level6, course:r.course_type, first:0, repurchase:0, original:0 };
+    if (r.demand_type==='首单') grouped[key].first=r.demand_value;
+    if (r.demand_type==='复购') grouped[key].repurchase=r.demand_value;
+    if (r.demand_type==='原班') grouped[key].original=r.demand_value;
+  });
+  const tbody = document.getElementById('demand-table');
+  const list = Object.values(grouped);
+  if (!list.length) { tbody.innerHTML='<tr><td colspan="8" class="empty">暂无填报数据</td></tr>'; return; }
+  tbody.innerHTML = list.map(g => `<tr>
+    <td>${g.period_label||'-'}</td><td>${g.org6}</td>
+    <td><span class="badge badge-blue">${g.course}</span></td>
+    <td>${g.first}</td><td>${g.repurchase}</td><td>${g.original}</td>
+    <td><strong>${(g.first+g.repurchase+g.original).toFixed(1)}</strong></td>
+    <td><button class="btn-secondary" onclick="deleteDemand('${g.org6}','${g.course}')">删除</button></td>
+  </tr>`).join('');
+}
+
+function applyDemandFilter(rows) {
+  const role = currentUserProfile?.role;
+  if (role==='super_admin'||role==='level4') return rows;
+  if (role==='level5') return rows.filter(r => orgs6.find(o => o.l6===r.org_level6 && o.l5===currentUserProfile?.org_id));
+  if (role==='level6') return rows.filter(r => r.org_level6===currentUserProfile?.org_id);
+  return rows;
+}
+
+async function deleteDemand(org6, course) {
+  if (!confirm('确认删除该条需求数据？')) return;
+  await supabase.from('demand_input').delete().eq('org_level6',org6).eq('course_type',course);
+  loadDemandTable();
+}
+
+async function submitChange() {
+  const periodId = document.getElementById('change-period').value;
+  const org6 = document.getElementById('change-org6').value;
+  const type = document.getElementById('change-type').value;
+  const count = parseInt(document.getElementById('change-count').value)||1;
+  const remark = document.getElementById('change-remark').value;
+  const { error } = await supabase.from('headcount_changes').insert({
+    period_id:periodId, org_level6:org6, change_type:type, headcount:count, remark, submitted_by:currentUser.id, status:'pending'
+  });
+  if (error) { alert('提报失败：'+error.message); return; }
+  alert('提报成功，等待审核');
+  loadChangesTable();
+}
+
+async function loadChangesTable() {
+  const { data } = await supabase.from('headcount_changes').select('*,periods(label)').order('created_at',{ascending:false}).limit(200);
+  const rows = applyOrgFilter(data||[]);
+  const role = currentUserProfile?.role;
+  const statusMap = { pending:'待审核', level5_approved:'五级已审', approved:'已确认', rejected:'已驳回' };
+  const statusCls = { pending:'badge-gray', level5_approved:'badge-blue', approved:'badge-green', rejected:'badge-red' };
+  const tbody = document.getElementById('changes-table');
+  if (!rows.length) { tbody.innerHTML='<tr><td colspan="7" class="empty">暂无提报记录</td></tr>'; return; }
+  tbody.innerHTML = rows.map(r => {
+    let actions='';
+    if (role==='level5' && r.status==='pending') actions=`<button class="btn-approve" onclick="approveChange('${r.id}','level5')">审核通过</button><button class="btn-reject" onclick="rejectChange('${r.id}')">驳回</button>`;
+    if (role==='super_admin' && r.status==='level5_approved') actions=`<button class="btn-approve" onclick="approveChange('${r.id}','final')">最终确认</button><button class="btn-reject" onclick="rejectChange('${r.id}')">驳回</button>`;
+    return `<tr>
+      <td>${r.periods?.label||'-'}</td><td>${r.org_level6}</td><td>${r.change_type}</td>
+      <td>${r.headcount}</td><td>${r.remark||'-'}</td>
+      <td><span class="badge ${statusCls[r.status]}">${statusMap[r.status]}</span></td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function approveChange(id, level) {
+  const updates = level==='level5'
+    ? { status:'level5_approved', level5_approved_by:currentUser.id, level5_approved_at:new Date().toISOString() }
+    : { status:'approved', final_approved_by:currentUser.id, final_approved_at:new Date().toISOString() };
+  await supabase.from('headcount_changes').update(updates).eq('id',id);
+  loadChangesTable();
+}
+
+async function rejectChange(id) {
+  await supabase.from('headcount_changes').update({status:'rejected'}).eq('id',id);
+  loadChangesTable();
+}
+
+async function importData() {
+  const file = document.getElementById('import-file').files[0];
+  const periodId = document.getElementById('import-period').value;
+  if (!file) { alert('请选择文件'); return; }
+  if (!periodId) { alert('请选择期次'); return; }
+  const statusEl = document.getElementById('import-status');
+  statusEl.innerHTML = '⏳ 正在解析文件...';
+  const XLSX = await loadXLSX();
+  const data = await file.arrayBuffer();
+  const wb = XLSX.read(data, {type:'array'});
+  const sheetName = wb.SheetNames.find(n => n.includes('明细')) || wb.SheetNames[1];
+  const ws = wb.Sheets[sheetName];
+  const rows = XLSX.utils.sheet_to_json(ws, {defval:null});
+  const period = periods.find(p => p.id===periodId);
+  const dateStr = period?.period_date;
+  const dateParts = dateStr ? dateStr.split('-') : [];
+  const dateKey = dateParts.length===3
+    ? `${dateParts[0]}/${parseInt(dateParts[1])}/${parseInt(dateParts[2])}`
+    : null;
+  const records = [];
+  for (const row of rows) {
+    if (!row['工号']||!row['六级组织']) continue;
+    const allKeys = Object.keys(row);
+    const availCol = allKeys.find(k => dateKey && k.includes(dateKey) && k.includes('可用'));
+    const occCol = allKeys.find(k => dateKey && k.includes(dateKey) && k.includes('占用'));
+    records.push({
+      period_id:periodId,
+      staff_id:String(row['工号']),
+      staff_name:row['姓名']||'',
+      org_level4:row['四级组织']||'',
+      org_level5:row['五级组织']||'',
+      org_level6:row['六级组织']||'',
+      org_level7:row['七级组织']||'',
+      org_level8:row['八级组织']||'',
+      org_level9:row['九级组织']||'',
+      course_type:row['带班分组1']||'',
+      available:parseFloat(availCol ? row[availCol] : 0)||0,
+      occupied:parseFloat(occCol ? row[occCol] : 0)||0,
+      status:row['人员状态']||'',
+      leave_reason:row['申请停排原因']||'',
+    });
+  }
+  statusEl.innerHTML = `⏳ 正在导入 ${records.length} 条记录...`;
+  await supabase.from('staff_capacity').delete().eq('period_id',periodId);
+  const batchSize = 200;
+  let inserted = 0;
+  for (let i=0; i<records.length; i+=batchSize) {
+    const batch = records.slice(i, i+batchSize);
+    const { error } = await supabase.from('staff_capacity').insert(batch);
+    if (error) { statusEl.innerHTML=`❌ 导入出错：${error.message}`; return; }
+    inserted += batch.length;
+    statusEl.innerHTML = `⏳ 已导入 ${inserted} / ${records.length} 条...`;
+  }
+  statusEl.innerHTML = `✅ 导入完成，共 ${inserted} 条记录`;
+  document.getElementById('import-summary').innerHTML = `<p style="color:#22c55e;font-size:14px;">已成功导入 <strong>${inserted}</strong> 条人员数据，请前往产能总览查看结果。</p>`;
+  await loadOrgs();
+}
+
+function loadXLSX() {
+  return new Promise(resolve => {
+    if (window.XLSX) { resolve(window.XLSX); return; }
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload = () => resolve(window.XLSX);
+    document.head.appendChild(s);
+  });
+}
+
+async function addUser() {
+  const email = document.getElementById('new-user-email').value;
+  const name = document.getElementById('new-user-name').value;
+  const role = document.getElementById('new-user-role').value;
+  const org = document.getElementById('new-user-org').value;
+  const password = document.getElementById('new-user-password').value;
+  const msg = document.getElementById('user-msg');
+  if (!email||!password||!name) { msg.textContent='请填写完整信息'; msg.style.color='#e53e3e'; return; }
+  const { error } = await supabase.from('users').insert({ email, name, role, org_id:org });
+  if (error) { msg.textContent='创建失败：'+error.message; msg.style.color='#e53e3e'; return; }
+  msg.textContent='用户记录已创建，请在 Supabase 后台为该邮箱创建登录账号';
+  msg.style.color='#22c55e';
+  loadUsers();
+}
+
+async function loadUsers() {
+  const { data } = await supabase.from('users').select('*').order('created_at');
+  const roleMap = { super_admin:'超级管理员', level4:'四级', level5:'五级', level6:'六级' };
+  const tbody = document.getElementById('users-table');
+  if (!data?.length) { tbody.innerHTML='<tr><td colspan="4" class="empty">暂无用户</td></tr>'; return; }
+  tbody.innerHTML = data.map(u => `<tr>
+    <td>${u.name||'-'}</td><td>${u.email}</td>
+    <td><span class="badge badge-blue">${roleMap[u.role]||u.role}</span></td>
+    <td>${u.org_id||'-'}</td>
+  </tr>`).join('');
+}
+
+supabase.auth.getSession().then(async ({ data: { session } }) => {
+  if (session?.user) await initApp(session.user);
+});
+</script>
+</body>
+</html>
